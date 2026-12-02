@@ -59,7 +59,7 @@ actor RuleEngine {
                     let pageURL = exploreBase.replacingOccurrences(of: "p=1", with: "p=\(page)")
                     group.addTask {
                         guard let (data, finalURL) = try? await self.fetchData(urlString: pageURL, headers: rule.headers),
-                              let items = try? self.parseListResponse(data: data, finalURL: finalURL, rule: rule) else {
+                              let items = try? await self.parseListResponse(data: data, finalURL: finalURL, rule: rule) else {
                             return []
                         }
                         return items
