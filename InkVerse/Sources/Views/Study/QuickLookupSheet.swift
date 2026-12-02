@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Reusable in-reader Quick Lookup sheet (Wikipedia ZH/EN + English Dictionary)
-/// so users can look up concepts/words without leaving the book or PDF.
+/// Reusable in-reader Quick Lookup sheet (Mainland China Baidu Baike + Youdao Dictionary)
 struct QuickLookupSheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +9,7 @@ struct QuickLookupSheet: View {
     var sourceBookTitle: String = "速查"
     var sourceLocation: String = ""
 
-    @State private var mode: LookupMode = .wikiZH
+    @State private var mode: LookupMode = .baike
     @State private var query: String = ""
     @State private var isLoading: Bool = false
     @State private var errorMsg: String?
@@ -18,9 +17,8 @@ struct QuickLookupSheet: View {
     @State private var dictResult: DictionaryResult?
 
     enum LookupMode: String, CaseIterable, Identifiable {
-        case wikiZH = "中文百科"
-        case wikiEN = "英文百科"
-        case dictEN = "英文词典"
+        case baike = "百度百科"
+        case dict = "有道词典"
         var id: String { rawValue }
     }
 
@@ -64,36 +62,14 @@ struct QuickLookupSheet: View {
                                 .lineSpacing(5)
                                 .textSelection(.enabled)
 
-                            HStack(spacing: 10) {
-                                Button {
-                                    store.addNote(
-                                        StudyNote(
-                                            bookID: sourceBookID,
-                                            bookTitle: sourceBookTitle,
-                                            locationLabel: sourceLocation.isEmpty ? wiki.title : "\(sourceLocation) · \(wiki.title)",
-                                            quote: wiki.subtitle,
-                                            content: wiki.extract,
-                                            tags: ["百科"]
-                                        )
-                                    )
-                                    store.showToast("已存入本书笔记")
-                                } label: {
-                                    Label("存笔记", systemImage: "note.text.badge.plus")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-
-                                Button {
-                                    store.addFlashcard(
-                                        FlashcardItem(front: wiki.title, back: wiki.extract, sourceBook: sourceBookTitle)
-                                    )
-                                    store.showToast("已做成复习闪卡")
-                                } label: {
-                                    Label("做闪卡", systemImage: "rectangle.on.rectangle.angled")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.bordered)
+                            Button {
+                                UIPasteboard.general.string = "\(wiki.title)\n\(wiki.extract)"
+                                store.showToast("已复制词条释义")
+                            } label: {
+                                Label("复制释义", systemImage: "doc.on.doc")
+                                    .frame(maxWidth: .infinity)
                             }
+                            .buttonStyle(.bordered)
                         }
                         .padding()
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -101,9 +77,6 @@ struct QuickLookupSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 Text(dict.word).font(.title2.bold())
-                                if !dict.phonetic.isEmpty {
-                                    Text(dict.phonetic).font(.subheadline).foregroundStyle(.secondary)
-                                }
                                 Spacer()
                                 Button {
                                     TTSManager.shared.speak(text: dict.word)
@@ -114,45 +87,19 @@ struct QuickLookupSheet: View {
                             ForEach(dict.meanings) { m in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(m.partOfSpeech).font(.caption.bold()).foregroundStyle(Color.accentColor)
-                                    ForEach(Array(m.definitions.prefix(3).enumerated()), id: \.offset) { idx, def in
-                                        Text("\(idx + 1). \(def)").font(.subheadline)
+                                    ForEach(Array(m.definitions.prefix(3).enumerated()), id: \.offset) { _, def in
+                                        Text(def).font(.subheadline).textSelection(.enabled)
                                     }
                                 }
                             }
-                            HStack(spacing: 10) {
-                                Button {
-                                    store.addFlashcard(
-                                        FlashcardItem(
-                                            front: dict.word,
-                                            back: dict.compactSummary,
-                                            phonetic: dict.phonetic,
-                                            sourceBook: sourceBookTitle
-                                        )
-                                    )
-                                    store.showToast("已加入生词闪卡")
-                                } label: {
-                                    Label("加闪卡", systemImage: "plus.rectangle.on.rectangle")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-
-                                Button {
-                                    store.addNote(
-                                        StudyNote(
-                                            bookID: sourceBookID,
-                                            bookTitle: sourceBookTitle,
-                                            locationLabel: "\(dict.word) \(dict.phonetic)",
-                                            content: dict.compactSummary,
-                                            tags: ["词典"]
-                                        )
-                                    )
-                                    store.showToast("已存入笔记")
-                                } label: {
-                                    Label("存笔记", systemImage: "note.text.badge.plus")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.bordered)
+                            Button {
+                                UIPasteboard.general.string = "\(dict.word)\n\(dict.compactSummary)"
+                                store.showToast("已复制词典释义")
+                            } label: {
+                                Label("复制释义", systemImage: "doc.on.doc")
+                                    .frame(maxWidth: .infinity)
                             }
+                            .buttonStyle(.bordered)
                         }
                         .padding()
                         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -172,9 +119,8 @@ struct QuickLookupSheet: View {
 
     private var placeholder: String {
         switch mode {
-        case .wikiZH: return "输入概念/人物/专业术语"
-        case .wikiEN: return "Enter English topic"
-        case .dictEN: return "输入英文单词"
+        case .baike: return "输入人物 / 典故 / 专业术语"
+        case .dict: return "输入英文或中文词汇"
         }
     }
 
@@ -189,12 +135,10 @@ struct QuickLookupSheet: View {
         Task {
             do {
                 switch mode {
-                case .wikiZH:
-                    wikiResult = try await LookupService.shared.lookupWikipedia(query: q, language: "zh")
-                case .wikiEN:
-                    wikiResult = try await LookupService.shared.lookupWikipedia(query: q, language: "en")
-                case .dictEN:
-                    dictResult = try await LookupService.shared.lookupEnglishWord(q)
+                case .baike:
+                    wikiResult = try await LookupService.shared.lookupBaiduBaike(query: q)
+                case .dict:
+                    dictResult = try await LookupService.shared.lookupYoudaoDict(q)
                 }
                 isLoading = false
             } catch {

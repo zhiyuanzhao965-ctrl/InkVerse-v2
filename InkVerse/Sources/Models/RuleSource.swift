@@ -210,61 +210,96 @@ struct LegadoBookSource: Decodable {
 extension RuleSource {
     static let defaultSamples: [RuleSource] = [
         RuleSource(
-            id: "builtin-gutendex-zh",
-            name: "古登堡中文公版名著",
-            group: "内置公版书库",
+            id: "builtin-cn-gushiwen-all",
+            name: "古诗文网 · 经典全书（内地直连）",
+            group: "中国内地公开源",
             mediaType: .novel,
-            baseURL: "https://gutendex.com",
+            baseURL: "https://www.gushiwen.cn",
             enabled: true,
-            headers: ["User-Agent": "InkVerse/2.0"],
-            searchURL: "https://gutendex.com/books/?languages=zh&search={{key}}",
-            exploreURL: "https://gutendex.com/books/?languages=zh",
+            headers: [
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+            ],
+            searchURL: "explore://filter?pages=5",
+            exploreURL: "https://www.gushiwen.cn/guwen/default.aspx?p=1",
             searchRule: SearchRule(
-                listSelector: "$.results",
-                titleSelector: "$.title",
-                authorSelector: "$.authors.0.name",
-                summarySelector: "$.subjects.0",
-                coverSelector: "$.formats.image/jpeg",
-                bookURLSelector: "$.formats.text/plain; charset=utf-8 || $.formats.text/plain; charset=us-ascii || $.formats.text/plain || $.formats.text/html",
+                listSelector: "div.sonspic",
+                titleSelector: "div.cont p a b@text || div.cont p a@text",
+                authorSelector: "div.book-tag span@text",
+                summarySelector: "div.cont p[style*=margin:0px]@text",
+                coverSelector: "div.divimg img@src",
+                bookURLSelector: "div.cont p a@href",
                 bookURLTemplate: nil
             ),
             detailRule: nil,
             tocRule: TOCRule(
-                listSelector: "$.results",
-                titleSelector: "$.title",
-                chapterURLSelector: "$.formats.text/plain; charset=utf-8 || $.formats.text/plain; charset=us-ascii || $.formats.text/plain"
+                listSelector: "div.bookcont span a",
+                titleSelector: "@text",
+                chapterURLSelector: "@href"
             ),
             contentRule: ContentRule(
-                contentSelector: "body@text"
+                contentSelector: "div.contson@html"
             )
         ),
         RuleSource(
-            id: "builtin-gutendex-novels",
-            name: "Gutendex 全球公版书库",
-            group: "内置公版书库",
+            id: "builtin-cn-gushiwen-shi",
+            name: "古诗文网 · 史部典籍（内地直连）",
+            group: "中国内地公开源",
             mediaType: .novel,
-            baseURL: "https://gutendex.com",
+            baseURL: "https://www.gushiwen.cn",
             enabled: true,
-            headers: ["User-Agent": "InkVerse/2.0"],
-            searchURL: "https://gutendex.com/books/?search={{key}}",
-            exploreURL: "https://gutendex.com/books/",
+            headers: [
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+            ],
+            searchURL: "explore://filter?pages=3",
+            exploreURL: "https://www.gushiwen.cn/guwen/default.aspx?p=1&type=%E5%8F%B2%E9%83%A8",
             searchRule: SearchRule(
-                listSelector: "$.results",
-                titleSelector: "$.title",
-                authorSelector: "$.authors.0.name",
-                summarySelector: "$.subjects.0",
-                coverSelector: "$.formats.image/jpeg",
-                bookURLSelector: "$.formats.text/plain; charset=us-ascii || $.formats.text/plain; charset=utf-8 || $.formats.text/plain || $.formats.text/html",
+                listSelector: "div.sonspic",
+                titleSelector: "div.cont p a b@text || div.cont p a@text",
+                authorSelector: "div.book-tag span@text",
+                summarySelector: "div.cont p[style*=margin:0px]@text",
+                coverSelector: "div.divimg img@src",
+                bookURLSelector: "div.cont p a@href",
                 bookURLTemplate: nil
             ),
             detailRule: nil,
             tocRule: TOCRule(
-                listSelector: "$.results",
-                titleSelector: "$.title",
-                chapterURLSelector: "$.formats.text/plain; charset=us-ascii || $.formats.text/plain; charset=utf-8 || $.formats.text/plain"
+                listSelector: "div.bookcont span a",
+                titleSelector: "@text",
+                chapterURLSelector: "@href"
             ),
             contentRule: ContentRule(
-                contentSelector: "body@text"
+                contentSelector: "div.contson@html"
+            )
+        ),
+        RuleSource(
+            id: "builtin-cn-gushiwen-ji",
+            name: "古诗文网 · 集部文学（内地直连）",
+            group: "中国内地公开源",
+            mediaType: .novel,
+            baseURL: "https://www.gushiwen.cn",
+            enabled: true,
+            headers: [
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+            ],
+            searchURL: "explore://filter?pages=3",
+            exploreURL: "https://www.gushiwen.cn/guwen/default.aspx?p=1&type=%E9%9B%86%E9%83%A8",
+            searchRule: SearchRule(
+                listSelector: "div.sonspic",
+                titleSelector: "div.cont p a b@text || div.cont p a@text",
+                authorSelector: "div.book-tag span@text",
+                summarySelector: "div.cont p[style*=margin:0px]@text",
+                coverSelector: "div.divimg img@src",
+                bookURLSelector: "div.cont p a@href",
+                bookURLTemplate: nil
+            ),
+            detailRule: nil,
+            tocRule: TOCRule(
+                listSelector: "div.bookcont span a",
+                titleSelector: "@text",
+                chapterURLSelector: "@href"
+            ),
+            contentRule: ContentRule(
+                contentSelector: "div.contson@html"
             )
         ),
         RuleSource(

@@ -50,20 +50,13 @@ struct SettingsView: View {
 
                 Section("数据统计与缓存") {
                     HStack {
-                        Label("知识库藏书", systemImage: "books.vertical")
+                        Label("书库藏书", systemImage: "books.vertical")
                         Spacer()
                         Text("\(store.items.count) 本")
                             .foregroundStyle(.secondary)
                     }
                     HStack {
-                        Label("笔记与闪卡", systemImage: "note.text")
-                        Spacer()
-                        Text("\(store.notes.count) 条笔记 · \(store.flashcards.count) 张闪卡")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Label("章节与图片缓存", systemImage: "internaldrive")
+                        Label("章节、OCR 与图片缓存", systemImage: "internaldrive")
                         Spacer()
                         Text(cacheSizeText)
                             .foregroundStyle(.secondary)
@@ -80,7 +73,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本")
                         Spacer()
-                        Text("2.0.0 (移动知识库)")
+                        Text("2.1.0 (中国内地源 · OCR 检索版)")
                             .foregroundStyle(.secondary)
                     }
                     HStack {

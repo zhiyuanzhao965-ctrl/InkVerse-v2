@@ -19,23 +19,17 @@ struct MainTabView: View {
                     }
                     .tag(1)
 
-                StudyView()
-                    .tabItem {
-                        Label("知识", systemImage: "graduationcap.fill")
-                    }
-                    .tag(2)
-
                 CloudView()
                     .tabItem {
                         Label("云端", systemImage: "icloud.fill")
                     }
-                    .tag(3)
+                    .tag(2)
 
                 SettingsView()
                     .tabItem {
                         Label("设置", systemImage: "gearshape.fill")
                     }
-                    .tag(4)
+                    .tag(3)
             }
 
             if let toast = store.toastMessage {

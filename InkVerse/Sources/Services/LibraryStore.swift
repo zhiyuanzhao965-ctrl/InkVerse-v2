@@ -83,19 +83,23 @@ final class LibraryStore {
             saveCategories()
         }
         if let savedRules = loadJSON([RuleSource].self, from: rulesFileURL) {
-            rules = savedRules.filter { $0.id != "builtin-html-manga-template" }
-            var changed = false
-            for sample in RuleSource.defaultSamples where sample.id.hasPrefix("builtin-gutendex") {
-                if let idx = rules.firstIndex(where: { $0.id == sample.id }) {
-                    if rules[idx].exploreURL == nil {
-                        rules[idx] = sample
+            var migrated = savedRules.filter {
+                $0.id != "builtin-html-manga-template"
+                    && !$0.id.hasPrefix("builtin-gutendex")
+            }
+            var changed = (migrated.count != savedRules.count)
+            for sample in RuleSource.defaultSamples where sample.id.hasPrefix("builtin-cn-") {
+                if let idx = migrated.firstIndex(where: { $0.id == sample.id }) {
+                    if migrated[idx].exploreURL != sample.exploreURL || migrated[idx].searchURL != sample.searchURL {
+                        migrated[idx] = sample
                         changed = true
                     }
                 } else {
-                    rules.insert(sample, at: 0)
+                    migrated.insert(sample, at: 0)
                     changed = true
                 }
             }
+            rules = migrated
             if changed { saveRules() }
         } else {
             rules = RuleSource.defaultSamples

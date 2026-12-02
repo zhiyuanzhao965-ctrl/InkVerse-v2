@@ -352,7 +352,7 @@ struct BookshelfView: View {
         ContentUnavailableView {
             Label("知识书库还是空的", systemImage: "books.vertical")
         } description: {
-            Text("点击右上角 + 导入本地 PDF / EPUB / TXT / MD / DOCX / HTML / RTF / FB2 文档，支持手动建立分类与阅读做笔记。")
+            Text("点击右上角 + 导入本地 PDF / EPUB / TXT / MD / DOCX / HTML / RTF / FB2 文档，支持手动建立分类与扫描 PDF OCR 检索。")
         } actions: {
             Button("导入文档 / 书籍") {
                 showFileImporter = true
@@ -459,12 +459,6 @@ struct BookshelfView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        let noteCount = store.notes(for: item.id).count
-                        if noteCount > 0 {
-                            Label("\(noteCount) 条笔记", systemImage: "note.text")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
                     }
                 }
             }
@@ -524,7 +518,7 @@ struct BookshelfView: View {
         Button {
             detailItem = item
         } label: {
-            Label("详情 · 目录 · 笔记", systemImage: "list.bullet.rectangle")
+            Label("详情 · 目录", systemImage: "list.bullet.rectangle")
         }
 
         Menu {

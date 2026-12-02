@@ -45,7 +45,42 @@ actor RuleEngine {
     }
 
     func search(keyword: String, using rule: RuleSource) async throws -> [SearchResultItem] {
-        let encodedKey = keyword.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? keyword
+        let trimmedKey = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else { return [] }
+
+        // Multi-page explore filtering mode (for Mainland China public sites whose web search requires login)
+        if rule.searchURL.hasPrefix("explore://filter"), let exploreBase = rule.exploreURL, !exploreBase.isEmpty {
+            let maxPages = Int(URLComponents(string: rule.searchURL)?.queryItems?.first(where: { $0.name == "pages" })?.value ?? "4") ?? 4
+            var combined: [SearchResultItem] = []
+            var seenURLs = Set<String>()
+
+            await withTaskGroup(of: [SearchResultItem].self) { group in
+                for page in 1...max(1, min(maxPages, 6)) {
+                    let pageURL = exploreBase.replacingOccurrences(of: "p=1", with: "p=\(page)")
+                    group.addTask {
+                        guard let (data, finalURL) = try? await self.fetchData(urlString: pageURL, headers: rule.headers),
+                              let items = try? self.parseListResponse(data: data, finalURL: finalURL, rule: rule) else {
+                            return []
+                        }
+                        return items
+                    }
+                }
+                for await batch in group {
+                    for item in batch where !seenURLs.contains(item.bookURL) {
+                        seenURLs.insert(item.bookURL)
+                        combined.append(item)
+                    }
+                }
+            }
+
+            return combined.filter { item in
+                item.title.localizedCaseInsensitiveContains(trimmedKey)
+                    || item.author.localizedCaseInsensitiveContains(trimmedKey)
+                    || item.summary.localizedCaseInsensitiveContains(trimmedKey)
+            }
+        }
+
+        let encodedKey = trimmedKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmedKey
         let urlString = rule.searchURL
             .replacingOccurrences(of: "{{key}}", with: encodedKey)
             .replacingOccurrences(of: "{{page}}", with: "1")

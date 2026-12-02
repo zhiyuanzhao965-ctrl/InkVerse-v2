@@ -23,7 +23,7 @@ struct DictionaryResult: Identifiable {
     var compactSummary: String {
         meanings.prefix(3).map { m in
             let defs = m.definitions.prefix(2).joined(separator: "；")
-            return "[\(m.partOfSpeech)] \(defs)"
+            return m.partOfSpeech.isEmpty ? defs : "[\(m.partOfSpeech)] \(defs)"
         }.joined(separator: "\n")
     }
 }
@@ -49,81 +49,60 @@ actor LookupService {
 
     init() {
         let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 15
+        cfg.timeoutIntervalForRequest = 12
         self.session = URLSession(configuration: cfg)
     }
 
-    /// Queries Wikipedia public REST summary API (`zh` or `en`)
-    func lookupWikipedia(query: String, language: String = "zh") async throws -> WikiSummaryResult {
+    /// Queries Baidu Baike public OpenAPI (accessible directly in Mainland China)
+    func lookupBaiduBaike(query: String) async throws -> WikiSummaryResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LookupError.emptyQuery }
 
-        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmed
-        guard let url = URL(string: "https://\(language).wikipedia.org/api/rest_v1/page/summary/\(encoded)") else {
+        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
+        guard let url = URL(string: "https://baike.baidu.com/api/openapi/BaikeLemmaCardApi?scope=103&format=json&appid=379020&bk_key=\(encoded)") else {
             throw LookupError.notFound
         }
 
         var req = URLRequest(url: url)
-        req.setValue("InkVerse/1.1 (iOS Study Reader)", forHTTPHeaderField: "User-Agent")
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
 
-        let (data, response) = try await session.data(for: req)
-        if let http = response as? HTTPURLResponse, http.statusCode == 404 {
-            throw LookupError.notFound
-        }
-
+        let (data, _) = try await session.data(for: req)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let title = json["title"] as? String,
-              let extract = json["extract"] as? String, !extract.isEmpty else {
+              let title = json["title"] as? String, !title.isEmpty,
+              let abstract = json["abstract"] as? String, !abstract.isEmpty else {
             throw LookupError.notFound
         }
 
-        let desc = (json["description"] as? String) ?? ""
-        let contentURLs = json["content_urls"] as? [String: Any]
-        let mobile = contentURLs?["mobile"] as? [String: Any]
-        let pageURL = mobile?["page"] as? String
-
-        return WikiSummaryResult(title: title, subtitle: desc, extract: extract, pageURL: pageURL)
+        let desc = (json["desc"] as? String) ?? ""
+        let pageURL = json["url"] as? String
+        return WikiSummaryResult(title: title, subtitle: desc, extract: abstract, pageURL: pageURL)
     }
 
-    /// Queries Free Dictionary API for English word definitions & phonetics
-    func lookupEnglishWord(_ word: String) async throws -> DictionaryResult {
-        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    /// Queries Youdao public dictionary suggest API (accessible directly in Mainland China)
+    func lookupYoudaoDict(_ word: String) async throws -> DictionaryResult {
+        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw LookupError.emptyQuery }
 
-        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? trimmed
-        guard let url = URL(string: "https://api.dictionaryapi.dev/api/v2/entries/en/\(encoded)") else {
+        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
+        guard let url = URL(string: "https://dict.youdao.com/suggest?num=5&doctype=json&q=\(encoded)") else {
             throw LookupError.notFound
         }
 
-        let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode == 404 {
+        let (data, _) = try await session.data(from: url)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dataObj = json["data"] as? [String: Any],
+              let entries = dataObj["entries"] as? [[String: Any]],
+              !entries.isEmpty else {
             throw LookupError.notFound
         }
 
-        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-              let first = arr.first else {
-            throw LookupError.notFound
+        let meanings: [DictionaryMeaning] = entries.compactMap { entry in
+            guard let term = entry["entry"] as? String,
+                  let explain = entry["explain"] as? String, !explain.isEmpty else { return nil }
+            return DictionaryMeaning(partOfSpeech: term, definitions: [explain])
         }
 
-        let displayWord = (first["word"] as? String) ?? trimmed
-        var phonetic = (first["phonetic"] as? String) ?? ""
-        if phonetic.isEmpty, let phonetics = first["phonetics"] as? [[String: Any]] {
-            phonetic = phonetics.compactMap { $0["text"] as? String }.first(where: { !$0.isEmpty }) ?? ""
-        }
-
-        var parsedMeanings: [DictionaryMeaning] = []
-        if let rawMeanings = first["meanings"] as? [[String: Any]] {
-            for m in rawMeanings {
-                let pos = (m["partOfSpeech"] as? String) ?? ""
-                let rawDefs = (m["definitions"] as? [[String: Any]]) ?? []
-                let defs = rawDefs.compactMap { $0["definition"] as? String }
-                if !defs.isEmpty {
-                    parsedMeanings.append(DictionaryMeaning(partOfSpeech: pos, definitions: defs))
-                }
-            }
-        }
-
-        guard !parsedMeanings.isEmpty else { throw LookupError.notFound }
-        return DictionaryResult(word: displayWord, phonetic: phonetic, meanings: parsedMeanings)
+        guard !meanings.isEmpty else { throw LookupError.notFound }
+        return DictionaryResult(word: trimmed, phonetic: "", meanings: meanings)
     }
 }

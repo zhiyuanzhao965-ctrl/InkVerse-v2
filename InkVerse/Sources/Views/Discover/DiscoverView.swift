@@ -143,25 +143,14 @@ struct DiscoverView: View {
             }
             .sheet(item: $previewItem) { item in
                 NavigationStack {
-                    MediaDetailView(item: item) { chapterIndex in
-                        var saved = item
-                        saved.lastChapterIndex = chapterIndex
-                        store.addOrUpdateItem(saved)
-                        previewItem = nil
-                        activeReaderItem = saved
-                    }
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            let inShelf = store.isInLibrary(
-                                bookURL: item.bookURL ?? "",
-                                ruleSourceID: item.ruleSourceID ?? ""
-                            )
-                            Button(inShelf ? "已在书库" : "加入书库") {
-                                store.addOrUpdateItem(item)
-                                store.showToast("已加入书库：\(item.title)")
-                            }
-                            .disabled(inShelf)
+                    MediaDetailView(item: item, isPreviewFromDiscover: true) { chapterIndex in
+                        var readingItem = store.findItem(id: item.id) ?? item
+                        readingItem.lastChapterIndex = chapterIndex
+                        if store.findItem(id: readingItem.id) != nil {
+                            store.updateProgress(itemID: readingItem.id, chapterIndex: chapterIndex)
                         }
+                        previewItem = nil
+                        activeReaderItem = readingItem
                     }
                 }
             }

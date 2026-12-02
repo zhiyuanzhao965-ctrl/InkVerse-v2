@@ -5,6 +5,7 @@ struct MediaDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     let item: MediaItem
+    var isPreviewFromDiscover: Bool = false
     var onStartReading: (Int) -> Void
 
     @State private var selectedTab: DetailTab = .toc
@@ -18,12 +19,27 @@ struct MediaDetailView: View {
     enum DetailTab: String, CaseIterable, Identifiable {
         case toc = "目录"
         case bookmarks = "书签"
-        case notes = "笔记"
         var id: String { rawValue }
     }
 
     private var liveItem: MediaItem {
-        store.findItem(id: item.id) ?? item
+        if let byID = store.findItem(id: item.id) {
+            return byID
+        }
+        if let bookURL = item.bookURL, !bookURL.isEmpty,
+           let byURL = store.items.first(where: { $0.bookURL == bookURL && $0.ruleSourceID == item.ruleSourceID }) {
+            return byURL
+        }
+        return item
+    }
+
+    private var isInBookshelf: Bool {
+        if store.findItem(id: item.id) != nil { return true }
+        if let bookURL = item.bookURL, !bookURL.isEmpty,
+           let srcID = item.ruleSourceID {
+            return store.isInLibrary(bookURL: bookURL, ruleSourceID: srcID)
+        }
+        return false
     }
 
     private var displayedChapters: [Chapter] {
@@ -32,10 +48,6 @@ struct MediaDetailView: View {
 
     private var bookBookmarks: [BookmarkItem] {
         store.bookmarks(for: liveItem.id)
-    }
-
-    private var bookNotes: [StudyNote] {
-        store.notes(for: liveItem.id)
     }
 
     var body: some View {
@@ -61,37 +73,38 @@ struct MediaDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
 
-                        // Interactive Category Picker Pill
                         HStack(spacing: 6) {
-                            Menu {
-                                ForEach(store.categories) { cat in
-                                    Button {
-                                        store.assignCategory(itemID: liveItem.id, categoryID: cat.id)
-                                    } label: {
-                                        Label(cat.name, systemImage: cat.iconName)
+                            if isInBookshelf {
+                                Menu {
+                                    ForEach(store.categories) { cat in
+                                        Button {
+                                            store.assignCategory(itemID: liveItem.id, categoryID: cat.id)
+                                        } label: {
+                                            Label(cat.name, systemImage: cat.iconName)
+                                        }
                                     }
-                                }
-                                Divider()
-                                Button {
-                                    store.assignCategory(itemID: liveItem.id, categoryID: nil)
+                                    Divider()
+                                    Button {
+                                        store.assignCategory(itemID: liveItem.id, categoryID: nil)
+                                    } label: {
+                                        Label("移出分类（未分类）", systemImage: "tray")
+                                    }
                                 } label: {
-                                    Label("移出分类（未分类）", systemImage: "tray")
-                                }
-                            } label: {
-                                if let cat = store.category(for: liveItem.categoryID) {
-                                    Label(cat.name, systemImage: cat.iconName)
-                                        .font(.caption.bold())
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(cat.swiftUIColor, in: Capsule())
-                                } else {
-                                    Label("设置分类", systemImage: "folder.badge.plus")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.accentColor)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                    if let cat = store.category(for: liveItem.categoryID) {
+                                        Label(cat.name, systemImage: cat.iconName)
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(cat.swiftUIColor, in: Capsule())
+                                    } else {
+                                        Label("设置分类", systemImage: "folder.badge.plus")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.accentColor)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                    }
                                 }
                             }
 
@@ -104,15 +117,31 @@ struct MediaDetailView: View {
 
                         Spacer(minLength: 4)
 
-                        Button {
-                            let target = liveItem.origin == .localPDF ? liveItem.lastPageIndex : liveItem.lastChapterIndex
-                            onStartReading(target)
-                        } label: {
-                            Text(liveItem.lastReadAt == nil ? "开始阅读" : "继续阅读 (\(liveItem.progressDescription))")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
+                        HStack(spacing: 8) {
+                            Button {
+                                let target = liveItem.origin == .localPDF ? liveItem.lastPageIndex : liveItem.lastChapterIndex
+                                onStartReading(target)
+                            } label: {
+                                Text(liveItem.lastReadAt == nil ? "开始阅读" : "继续阅读")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            if isPreviewFromDiscover || !isInBookshelf {
+                                Button {
+                                    if !isInBookshelf {
+                                        store.addOrUpdateItem(item)
+                                        store.showToast("已加入书架：\(item.title)")
+                                    }
+                                } label: {
+                                    Label(isInBookshelf ? "已在书架" : "加入书架", systemImage: isInBookshelf ? "checkmark" : "plus")
+                                        .font(.subheadline.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(isInBookshelf)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
                     }
                 }
                 .padding(.vertical, 4)
@@ -128,7 +157,6 @@ struct MediaDetailView: View {
                 Picker("查看", selection: $selectedTab) {
                     Text("目录 (\(liveItem.chapters.count))").tag(DetailTab.toc)
                     Text("书签 (\(bookBookmarks.count))").tag(DetailTab.bookmarks)
-                    Text("笔记 (\(bookNotes.count))").tag(DetailTab.notes)
                 }
                 .pickerStyle(.segmented)
                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
@@ -143,7 +171,7 @@ struct MediaDetailView: View {
                         } label: {
                             let isCurrent = liveItem.origin == .localPDF
                                 ? (chapter.index == liveItem.lastPageIndex)
-                                : (chapter.index == liveItem.lastChapterIndex)
+                                : (chapter.index == liveItem.lastChapterIndex && liveItem.lastReadAt != nil)
                             HStack {
                                 Text(chapter.title)
                                     .foregroundStyle(isCurrent ? Color.accentColor : .primary)
@@ -194,50 +222,20 @@ struct MediaDetailView: View {
                         }
                     }
                 }
-
-            case .notes:
-                Section("本书笔记与摘录") {
-                    if bookNotes.isEmpty {
-                        Text("暂无笔记。阅读时点击顶栏「记笔记」或「速查」保存的内容会自动关联到这里。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(bookNotes) { note in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(note.locationLabel)
-                                        .font(.caption.bold())
-                                        .foregroundStyle(Color.accentColor)
-                                    Spacer()
-                                    Text(note.createdAt, style: .date)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                if !note.quote.isEmpty {
-                                    Text("“\(note.quote)”")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Text(note.content)
-                                    .font(.subheadline)
-                                    .textSelection(.enabled)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
             }
         }
         .navigationTitle("书籍详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("编辑") {
-                    editTitle = liveItem.title
-                    editAuthor = liveItem.author
-                    editSummary = liveItem.summary
-                    editCategoryID = liveItem.categoryID
-                    showEditSheet = true
+            if isInBookshelf {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("编辑") {
+                        editTitle = liveItem.title
+                        editAuthor = liveItem.author
+                        editSummary = liveItem.summary
+                        editCategoryID = liveItem.categoryID
+                        showEditSheet = true
+                    }
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

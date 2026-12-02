@@ -3,10 +3,14 @@ import SwiftUI
 struct NovelReaderView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     let item: MediaItem
 
     @State private var currentChapterIndex: Int
+    @State private var currentParagraphIndex: Int
+    @State private var pendingRestoreParagraph: Int?
+    @State private var totalParagraphs: Int = 1
     @State private var chapterText: String = ""
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
@@ -15,17 +19,17 @@ struct NovelReaderView: View {
     @State private var showTOC: Bool = false
     @State private var tocTab: Int = 0
     @State private var showSettings: Bool = false
-    @State private var showNoteSheet: Bool = false
     @State private var showLookupSheet: Bool = false
-    @State private var draftNoteText: String = ""
     @State private var showSearchSheet: Bool = false
     @State private var searchKeyword: String = ""
     @State private var tts = TTSManager.shared
 
     init(item: MediaItem) {
         self.item = item
-        let clamped = max(0, min(item.lastChapterIndex, max(0, item.chapters.count - 1)))
-        _currentChapterIndex = State(initialValue: clamped)
+        let clampedChapter = max(0, min(item.lastChapterIndex, max(0, item.chapters.count - 1)))
+        _currentChapterIndex = State(initialValue: clampedChapter)
+        _currentParagraphIndex = State(initialValue: max(0, item.lastPageIndex))
+        _pendingRestoreParagraph = State(initialValue: item.lastPageIndex > 0 ? item.lastPageIndex : nil)
     }
 
     private var currentChapter: Chapter? {
@@ -37,14 +41,22 @@ struct NovelReaderView: View {
         store.settings.novelTheme
     }
 
+    private var isInBookshelf: Bool {
+        if store.findItem(id: item.id) != nil { return true }
+        if let bookURL = item.bookURL, !bookURL.isEmpty, let srcID = item.ruleSourceID {
+            return store.isInLibrary(bookURL: bookURL, ruleSourceID: srcID)
+        }
+        return false
+    }
+
     var body: some View {
         ZStack {
             theme.backgroundColor.ignoresSafeArea()
 
-            // Main reading area
+            // Main reading area with paragraph-level progress restoration
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: store.settings.paragraphSpacing) {
+                    LazyVStack(alignment: .leading, spacing: store.settings.paragraphSpacing) {
                         Color.clear.frame(height: 1).id("chapter-top")
 
                         if let ch = currentChapter {
@@ -74,18 +86,23 @@ struct NovelReaderView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 40)
                         } else {
-                            let paragraphs = chapterText
-                                .components(separatedBy: "\n")
-                                .map { $0.trimmingCharacters(in: .whitespaces) }
-                                .filter { !$0.isEmpty }
+                            let paragraphs = parsedParagraphs
 
-                            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, para in
+                            ForEach(Array(paragraphs.enumerated()), id: \.offset) { idx, para in
                                 Text("　　" + para)
                                     .font(readerFont(size: store.settings.fontSize, weight: .regular))
                                     .foregroundStyle(theme.textColor)
                                     .lineSpacing(store.settings.lineSpacing)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
+                                    .id("para-\(idx)")
+                                    .onAppear {
+                                        if pendingRestoreParagraph == nil {
+                                            currentParagraphIndex = idx
+                                            totalParagraphs = max(1, paragraphs.count)
+                                            persistProgress()
+                                        }
+                                    }
                             }
 
                             HStack(spacing: 16) {
@@ -119,8 +136,20 @@ struct NovelReaderView: View {
                         showHUD.toggle()
                     }
                 }
-                .onChange(of: currentChapterIndex) { _, _ in
-                    proxy.scrollTo("chapter-top", anchor: .top)
+                .onChange(of: chapterText) { _, newText in
+                    guard !newText.isEmpty else { return }
+                    let count = parsedParagraphs.count
+                    totalParagraphs = max(1, count)
+                    if let target = pendingRestoreParagraph, target > 0, target < count {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            proxy.scrollTo("para-\(target)", anchor: .top)
+                            currentParagraphIndex = target
+                            pendingRestoreParagraph = nil
+                        }
+                    } else {
+                        pendingRestoreParagraph = nil
+                        proxy.scrollTo("chapter-top", anchor: .top)
+                    }
                 }
             }
 
@@ -138,15 +167,16 @@ struct NovelReaderView: View {
         .task(id: currentChapterIndex) {
             await loadCurrentChapter()
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase != .active {
+                persistProgress()
+            }
+        }
         .sheet(isPresented: $showTOC) {
             tocSheet
         }
         .sheet(isPresented: $showSettings) {
             settingsSheet
-                .presentationDetents([.medium])
-        }
-        .sheet(isPresented: $showNoteSheet) {
-            noteSheet
                 .presentationDetents([.medium])
         }
         .sheet(isPresented: $showLookupSheet) {
@@ -160,13 +190,44 @@ struct NovelReaderView: View {
             inBookSearchSheet
         }
         .onDisappear {
+            persistProgress()
             tts.stop()
+        }
+    }
+
+    private var parsedParagraphs: [String] {
+        chapterText
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func persistProgress() {
+        let fraction = totalParagraphs > 1
+            ? min(max(Double(currentParagraphIndex) / Double(totalParagraphs - 1), 0), 1)
+            : 0
+        if store.findItem(id: item.id) != nil {
+            store.updateProgress(
+                itemID: item.id,
+                chapterIndex: currentChapterIndex,
+                pageIndex: currentParagraphIndex,
+                scrollProgress: fraction
+            )
+        } else if let bookURL = item.bookURL, !bookURL.isEmpty,
+                  let existing = store.items.first(where: { $0.bookURL == bookURL && $0.ruleSourceID == item.ruleSourceID }) {
+            store.updateProgress(
+                itemID: existing.id,
+                chapterIndex: currentChapterIndex,
+                pageIndex: currentParagraphIndex,
+                scrollProgress: fraction
+            )
         }
     }
 
     private var topBar: some View {
         HStack(spacing: 4) {
             Button {
+                persistProgress()
                 tts.stop()
                 dismiss()
             } label: {
@@ -186,6 +247,19 @@ struct NovelReaderView: View {
                 }
             }
             Spacer()
+            if !isInBookshelf {
+                Button {
+                    var toSave = item
+                    toSave.lastChapterIndex = currentChapterIndex
+                    toSave.lastPageIndex = currentParagraphIndex
+                    toSave.lastReadAt = Date()
+                    store.addOrUpdateItem(toSave)
+                    store.showToast("已加入书架")
+                } label: {
+                    Image(systemName: "plus.circle")
+                        .padding(6)
+                }
+            }
             Button {
                 showSearchSheet = true
             } label: {
@@ -207,12 +281,6 @@ struct NovelReaderView: View {
             } label: {
                 let marked = store.isBookmarked(bookID: item.id, chapterIndex: currentChapterIndex)
                 Image(systemName: marked ? "bookmark.fill" : "bookmark")
-                    .padding(6)
-            }
-            Button {
-                showNoteSheet = true
-            } label: {
-                Image(systemName: "square.and.pencil")
                     .padding(6)
             }
         }
@@ -252,7 +320,14 @@ struct NovelReaderView: View {
                     Slider(
                         value: Binding(
                             get: { Double(currentChapterIndex) },
-                            set: { currentChapterIndex = Int($0.rounded()) }
+                            set: {
+                                let target = Int($0.rounded())
+                                if target != currentChapterIndex {
+                                    currentParagraphIndex = 0
+                                    pendingRestoreParagraph = nil
+                                    currentChapterIndex = target
+                                }
+                            }
                         ),
                         in: 0...Double(max(1, item.chapters.count - 1)),
                         step: 1
@@ -336,46 +411,6 @@ struct NovelReaderView: View {
         }
     }
 
-    private var noteSheet: some View {
-        NavigationStack {
-            Form {
-                Section("出处") {
-                    Text("\(item.title) · \(currentChapter?.title ?? "第 \(currentChapterIndex + 1) 章")")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Section("摘录与学习笔记") {
-                    TextEditor(text: $draftNoteText)
-                        .frame(minHeight: 140)
-                }
-            }
-            .navigationTitle("记笔记")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { showNoteSheet = false }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("保存") {
-                        store.addNote(
-                            StudyNote(
-                                bookID: item.id,
-                                bookTitle: item.title,
-                                locationLabel: currentChapter?.title ?? "第 \(currentChapterIndex + 1) 章",
-                                content: draftNoteText,
-                                tags: ["阅读笔记"]
-                            )
-                        )
-                        draftNoteText = ""
-                        showNoteSheet = false
-                        store.showToast("已保存到「学习 → 笔记」")
-                    }
-                    .disabled(draftNoteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-        }
-    }
-
     private var inBookSearchSheet: some View {
         let trimmed = searchKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches: [(Chapter, String)] = {
@@ -422,6 +457,8 @@ struct NovelReaderView: View {
                 } else {
                     List(Array(matches.enumerated()), id: \.offset) { _, pair in
                         Button {
+                            currentParagraphIndex = 0
+                            pendingRestoreParagraph = nil
                             currentChapterIndex = pair.0.index
                             showSearchSheet = false
                             showHUD = false
@@ -463,6 +500,8 @@ struct NovelReaderView: View {
                 if tocTab == 0 {
                     List(item.chapters) { chapter in
                         Button {
+                            currentParagraphIndex = 0
+                            pendingRestoreParagraph = nil
                             currentChapterIndex = chapter.index
                             showTOC = false
                             showHUD = false
@@ -487,6 +526,8 @@ struct NovelReaderView: View {
                     } else {
                         List(bms) { bm in
                             Button {
+                                currentParagraphIndex = 0
+                                pendingRestoreParagraph = nil
                                 currentChapterIndex = bm.chapterIndex
                                 showTOC = false
                                 showHUD = false
@@ -595,6 +636,8 @@ struct NovelReaderView: View {
 
     private func goToChapter(_ index: Int) {
         guard item.chapters.indices.contains(index) else { return }
+        currentParagraphIndex = 0
+        pendingRestoreParagraph = nil
         currentChapterIndex = index
     }
 
@@ -605,7 +648,7 @@ struct NovelReaderView: View {
             return
         }
 
-        store.updateProgress(itemID: item.id, chapterIndex: currentChapterIndex)
+        persistProgress()
         errorMessage = nil
 
         if let inline = chapter.localText {
@@ -613,7 +656,6 @@ struct NovelReaderView: View {
             return
         }
 
-        // Local TXT / EPUB chapter stored on disk
         if let localURL = store.localFileURL(for: item, relativePath: chapter.url),
            FileManager.default.fileExists(atPath: localURL.path) {
             if let text = try? String(contentsOf: localURL, encoding: .utf8) {
@@ -622,7 +664,6 @@ struct NovelReaderView: View {
             }
         }
 
-        // Check disk cache for online chapter
         let cacheKey = "\(item.id)_ch_\(chapter.index).txt"
         let cacheURL = store.cacheDirectory.appendingPathComponent(cacheKey)
         if let cached = try? String(contentsOf: cacheURL, encoding: .utf8), !cached.isEmpty {
@@ -630,7 +671,6 @@ struct NovelReaderView: View {
             return
         }
 
-        // Fetch from custom rule source
         guard let rule = store.rule(for: item.ruleSourceID) else {
             errorMessage = "未找到对应的书源规则"
             return
